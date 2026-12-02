@@ -34,6 +34,21 @@ export function createApp(db: any) {
 
   app.get("/api/health", (c) => c.json({ ok: true, time: Date.now() }));
 
+  app.get("/api/share-image", async c => {
+    let url: URL;
+    try { url = new URL(c.req.query("url") ?? ""); } catch { return c.text("Invalid URL", 400); }
+    if (url.protocol !== "https:" || !/(^|\.)hdslb\.com$/.test(url.hostname) || url.port || url.username || url.password) return c.text("Unsupported image host", 400);
+    try {
+      const res = await fetch(url.toString(), { redirect: "error", signal: AbortSignal.timeout(12000) });
+      const type = res.headers.get("content-type") ?? "";
+      if (!res.ok || !/^image\/(jpeg|png|webp|gif|avif)(;|$)/i.test(type)) return c.text("Image unavailable", 502);
+      if (Number(res.headers.get("content-length") ?? 0) > 10 * 1024 * 1024) return c.text("Image too large", 413);
+      const bytes = await res.arrayBuffer();
+      if (bytes.byteLength > 10 * 1024 * 1024) return c.text("Image too large", 413);
+      return new Response(bytes, { headers: { "Content-Type": type, "Cache-Control": "public, max-age=86400" } });
+    } catch { return c.text("Image unavailable", 502); }
+  });
+
   app.get("/api/accounts", async (c) => {
     const rows = await db.select().from(accounts).all();
     return c.json({ accounts: rows });

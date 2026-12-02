@@ -102,7 +102,7 @@ function Participants(props: { s: LiveSchedule }) {
     return [{ uid: props.s.uid, name: props.s.authorName ?? "", face: props.s.authorFace }];
   };
   return (
-    <a href={link()} target="_blank" class="sced-author">
+    <span class="sced-author">
       <For each={participants()}>
         {(p, i) => (
           <>
@@ -114,7 +114,7 @@ function Participants(props: { s: LiveSchedule }) {
           </>
         )}
       </For>
-    </a>
+    </span>
   );
 }
 
@@ -146,28 +146,61 @@ export default function CalendarMonth() {
   const [viewMonth, setViewMonth] = createSignal(now.getMonth());
   const [monthSchedules, setMonthSchedules] = createSignal<LiveSchedule[]>([]);
   const [upcoming, setUpcoming] = createSignal<LiveSchedule[]>([]);
-  const [selectedDate, setSelectedDate] = createSignal<Date | null>(null);
+  const [selectedDate, setSelectedDate] = createSignal<Date | null>(new Date(now.getFullYear(), now.getMonth(), now.getDate()));
+  const monday = (date: Date) => { const d = new Date(date.getFullYear(), date.getMonth(), date.getDate()); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d; };
+  const [weekStart, setWeekStart] = createSignal(monday(now));
+  const [weekSchedules, setWeekSchedules] = createSignal<LiveSchedule[]>([]);
+  const [weekLoading, setWeekLoading] = createSignal(false);
+  const [weekError, setWeekError] = createSignal("");
+  const weekDays = createMemo(() => Array.from({ length: 7 }, (_, i) => { const d = new Date(weekStart()); d.setDate(d.getDate() + i); return d; }));
+  let weekRequest = 0;
+  async function loadWeek() {
+    const request = ++weekRequest;
+    setWeekLoading(true); setWeekError("");
+    try {
+      const keys = [...new Set(weekDays().map(d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`))];
+      const data = await Promise.all(keys.map(async month => { const res = await fetch(apiUrl(`/api/calendar?month=${month}`)); if (!res.ok) throw Error(); return res.json(); }));
+      if (request === weekRequest) setWeekSchedules(data.flatMap(d => d.schedules ?? []));
+    } catch { if (request === weekRequest) { setWeekSchedules([]); setWeekError("周日程加载失败，请重试"); } }
+    finally { if (request === weekRequest) setWeekLoading(false); }
+  }
+  function moveWeek(delta: number) { const d = new Date(weekStart()); d.setDate(d.getDate() + delta * 7); setWeekStart(d); loadWeek(); }
+  function selectDay(date: Date) {
+    setSelectedDate(date);
+    if (date.getFullYear() !== viewYear() || date.getMonth() !== viewMonth()) {
+      setViewYear(date.getFullYear()); setViewMonth(date.getMonth()); loadMonth();
+    }
+  }
   const [loading, setLoading] = createSignal(true);
+  const [monthError, setMonthError] = createSignal("");
+  let monthRequest = 0;
   const [showPicker, setShowPicker] = createSignal(false);
   const [pickerYear, setPickerYear] = createSignal(now.getFullYear());
   const [pickerMonth, setPickerMonth] = createSignal(now.getMonth());
   const [pickerMode, setPickerMode] = createSignal<"month" | "decade">("month");
 
   async function loadMonth() {
-    setLoading(true);
+    const request = ++monthRequest;
+    setLoading(true); setMonthError(""); setMonthSchedules([]);
     const y = viewYear();
     const m = viewMonth();
     const monthStr = `${y}-${String(m + 1).padStart(2, "0")}`;
-    const res = await fetch(apiUrl(`/api/calendar?month=${monthStr}`));
-    const data = await res.json();
-    setMonthSchedules(data.schedules ?? []);
-    setLoading(false);
+    try {
+      const res = await fetch(apiUrl(`/api/calendar?month=${monthStr}`));
+      if (!res.ok) throw Error();
+      const data = await res.json();
+      if (request === monthRequest) setMonthSchedules(data.schedules ?? []);
+    } catch { if (request === monthRequest) setMonthError("月日程加载失败，请重试"); }
+    finally { if (request === monthRequest) setLoading(false); }
   }
 
   async function loadUpcoming() {
-    const res = await fetch(apiUrl("/api/calendar/upcoming"));
-    const data = await res.json();
-    setUpcoming(data.schedules ?? []);
+    try {
+      const res = await fetch(apiUrl("/api/calendar/upcoming"));
+      if (!res.ok) throw Error();
+      const data = await res.json();
+      setUpcoming(data.schedules ?? []);
+    } catch { setUpcoming([]); }
   }
 
   async function copyICS() {
@@ -187,6 +220,7 @@ export default function CalendarMonth() {
   onMount(() => {
     loadMonth();
     loadUpcoming();
+    loadWeek();
   });
 
   const grid = createMemo(() => buildMonthGrid(viewYear(), viewMonth(), monthSchedules()));
@@ -264,6 +298,27 @@ export default function CalendarMonth() {
         </button>
       </div>
 
+      <section class="cal-week" aria-label="每周直播安排">
+        <div class="week-toolbar"><div><h2>每周直播</h2><span>{weekStart().getFullYear()} · {fmtDate(weekStart().getTime())} — {fmtDate(weekDays()[6].getTime())}</span></div>
+          <div class="week-controls"><button onClick={() => moveWeek(-1)} aria-label="上一周">‹</button><button onClick={() => { setWeekStart(monday(new Date())); loadWeek(); }}>本周</button><button onClick={() => moveWeek(1)} aria-label="下一周">›</button></div>
+        </div>
+        <Show when={weekError()}><p role="alert">{weekError()} <button onClick={loadWeek}>重试</button></p></Show>
+        <Show when={weekLoading()}><p role="status">加载周日程…</p></Show>
+        <div class="week-scroll"><div class="week-grid">
+          <For each={weekDays()}>{day => (
+            <div class="week-day" classList={{ "week-today": day.toDateString() === now.toDateString() }}>
+              <button class="week-day-heading" onClick={() => selectDay(day)}><span>周{WEEKDAYS[day.getDay()]}</span><strong>{day.getDate()}</strong><small>{day.getMonth() + 1}月</small></button>
+              <For each={schedulesForDay(weekSchedules(), day)}>{s => (
+                <a class="week-event" classList={{ "week-event-cancelled": s.status === "cancelled" }} href={s.liveRoomUrl ?? s.dynamicUrl ?? "#"} target="_blank" style={{ "--event-color": s.status === "cancelled" ? "#999" : colorForUid(primaryUid(s)) }}>
+                  <time>{fmtTime(s.liveTime)}</time><strong>{s.title.replace(/^直播预约：/, "")}</strong><span>{s.participants?.map(p => p.name).join(" / ") ?? s.authorName}</span><small>{s.status === "cancelled" ? "已取消" : LIVE_TYPE_LABELS[s.liveType ?? ""]}</small>
+                </a>
+              )}</For>
+              <Show when={!weekLoading() && !schedulesForDay(weekSchedules(), day).length}><span class="week-empty">暂无安排</span></Show>
+            </div>
+          )}</For>
+        </div></div>
+      </section>
+      <div class="cal-workspace"><aside class="cal-sidebar">
       {/* 月份导航（包含浮动选择器锚点） */}
       <div class="cal-nav-wrap">
         <div class="cal-nav">
@@ -327,6 +382,7 @@ export default function CalendarMonth() {
       </div>
 
       {/* 月视图 */}
+      <Show when={monthError()}><p role="alert">{monthError()} <button onClick={loadMonth}>重试</button></p></Show>
       <div class="cal-grid" classList={{ "cal-loading": loading() }}>
         <For each={WEEKDAYS}>
           {(w) => <div class="cal-weekday">{w}</div>}
@@ -370,6 +426,7 @@ export default function CalendarMonth() {
         </For>
       </div>
 
+      </aside><div class="cal-details">
       {/* 日视图 */}
       <Show when={selectedDate()}>
         <div class="cal-day-view">
@@ -407,6 +464,7 @@ export default function CalendarMonth() {
         </Show>
       </div>
 
+      </div></div>
       {/* 图例 */}
       <div class="cal-legend">
         <For each={Object.entries(ACCOUNT_COLORS)}>

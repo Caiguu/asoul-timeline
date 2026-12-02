@@ -133,6 +133,16 @@ import Timeline from "../components/Timeline.tsx";
 .notice-comparison .live-preview-card { margin: 0; }
 .notice-pair { display: flex; flex-direction: column; gap: 4px; }
 .notice-pair + .notice-pair { margin-top: 8px; }
+.share-actions { display: flex; justify-content: flex-end; margin-top: 12px; }
+.share-button { border: 1px solid #eee; background: #fff; color: #888; padding: 6px 12px; border-radius: 8px; cursor: pointer; }
+.share-button:hover { border-color: var(--theme-color); color: var(--theme-color); }
+.share-overlay { position: fixed; inset: 0; z-index: 100; background: #0009; display: flex; justify-content: center; padding: 24px; overflow-y: auto; }
+.share-panel { background: #fff8f6; border-radius: 14px; padding: 16px; width: min(600px, 100%); height: fit-content; box-sizing: border-box; }
+.share-toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+.share-toolbar button { border: 0; padding: 8px; background: #fff; border-radius: 6px; cursor: pointer; }
+.share-panel > img { width: 100%; height: auto; display: block; }
+.share-download { display: block; text-align: center; padding: 12px; margin-top: 12px; border-radius: 8px; background: #fc966e; color: #fff; text-decoration: none; }
+.share-panel > p { text-align: center; color: #888; font-size: 13px; }
 .lpc-title {
   font-size: 13px; font-weight: 600; color: #333;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

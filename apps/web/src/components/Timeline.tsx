@@ -1,4 +1,4 @@
-import { createSignal, onMount, For, Show } from "solid-js";
+import { createSignal, onMount, onCleanup, For, Show } from "solid-js";
 import type { Dynamic, RichTextNode, ScheduleParticipant, ReserveInfo, ScheduleEntryInfo, TopicInfo } from "@asoul-timeline/shared";
 import { apiUrl } from "../api";
 
@@ -126,6 +126,30 @@ function RichText(props: { nodes: RichTextNode[] }) {
 }
 
 export default function Timeline() {
+  const [shareUrl, setShareUrl] = createSignal<string | null>(null);
+  const [sharing, setSharing] = createSignal<string | null>(null);
+  const [shareError, setShareError] = createSignal("");
+  let shareRequest = 0;
+  function closeShare() {
+    shareRequest++;
+    if (shareUrl()) URL.revokeObjectURL(shareUrl()!);
+    setShareUrl(null); setSharing(null); setShareError("");
+  }
+  async function share(item: Dynamic, color: string) {
+    closeShare(); const request = ++shareRequest; setSharing(item.id);
+    try {
+      const { createShareCard } = await import("./share-card");
+      const blob = await createShareCard(item, color);
+      if (request !== shareRequest) return;
+      setShareUrl(URL.createObjectURL(blob));
+    } catch { if (request === shareRequest) setShareError("分享图生成失败，请重试。"); }
+    finally { if (request === shareRequest) setSharing(null); }
+  }
+  onMount(() => {
+    const escape = (e: KeyboardEvent) => { if (e.key === "Escape") closeShare(); };
+    document.addEventListener("keydown", escape);
+    onCleanup(() => { document.removeEventListener("keydown", escape); closeShare(); });
+  });
   const [items, setItems] = createSignal<Dynamic[]>([]);
   const [loading, setLoading] = createSignal(true);
   const [cursor, setCursor] = createSignal<string | null>(null);
@@ -158,13 +182,13 @@ export default function Timeline() {
               <div class="card-line" />
               <div class="card-dot" />
               <div class="card-inner" onClick={(e) => {
-                if ((e.target as HTMLElement).closest("a") || (e.target as HTMLElement).closest("img")) return;
+                if ((e.target as HTMLElement).closest("a, img, button")) return;
                 window.open(item.dynamicUrl, "_blank");
               }}>
                 <div class="card-header">
                   <a href={item.authorUrl ?? "#"} target="_blank" class="avatar-link">
                     <Show when={item.authorFace} fallback={<div class="avatar-fallback">{item.authorName[0]}</div>}>
-                      <img src={item.authorFace} class="avatar" alt={item.authorName} referrerpolicy="no-referrer" />
+                      <img src={item.authorFace!} class="avatar" alt={item.authorName} referrerpolicy="no-referrer" />
                     </Show>
                   </a>
                   <a href={item.authorUrl ?? "#"} target="_blank" class="author-name">
@@ -198,7 +222,7 @@ export default function Timeline() {
                   )}
                 </Show>
                 <Show when={item.resolvedSchedules === undefined && item.reserve}>
-                  {(rsv: ReserveInfo) => (
+                  {(rsv) => (
                     <LivePreviewCard
                       participants={[{ uid: item.uid, name: item.authorName, face: item.authorFace }]}
                       title={rsv().title.replace(/^直播预约：/, "")}
@@ -227,7 +251,7 @@ export default function Timeline() {
                 </Show>
 
                 <Show when={item.topic}>
-                  {(tp: TopicInfo) => (
+                  {(tp) => (
                     <div class="topic-bar">
                       <a
                         href={tp().jumpUrl ?? "#"}
@@ -250,7 +274,7 @@ export default function Timeline() {
 
                 <Show when={item.videoCover}>
                   <div class="video-cover" onClick={(e) => { e.stopPropagation(); setLightbox(item.videoCover!); }}>
-                    <img src={item.videoCover} alt={item.videoTitle ?? ""} loading="lazy" referrerpolicy="no-referrer" />
+                    <img src={item.videoCover!} alt={item.videoTitle ?? ""} loading="lazy" referrerpolicy="no-referrer" />
                     <Show when={item.videoTitle}>
                       <p class="video-title">{item.videoTitle}</p>
                     </Show>
@@ -322,6 +346,7 @@ export default function Timeline() {
                     </Show>
                   </div>
                 </Show>
+                <div class="share-actions"><button class="share-button" onClick={e => { e.stopPropagation(); share(item, themeColor); }} aria-label="生成动态分享图片">▧ 图片分享</button></div>
               </div>
             </div>
           );
@@ -336,6 +361,16 @@ export default function Timeline() {
         <button class="load-more" onClick={load}>加载更多</button>
       </Show>
 
+      <Show when={sharing() || shareUrl() || shareError()}>
+        <div class="share-overlay" role="dialog" aria-modal="true" aria-label="动态分享图片" onClick={closeShare}>
+          <div class="share-panel" onClick={e => e.stopPropagation()}>
+            <div class="share-toolbar"><strong>动态分享卡片</strong><button onClick={closeShare} aria-label="关闭分享">关闭 ×</button></div>
+            <Show when={sharing()}><p role="status">正在生成高清分享图…</p></Show>
+            <Show when={shareError()}><p role="alert">{shareError()}</p></Show>
+            <Show when={shareUrl()}><img src={shareUrl()!} alt="动态分享卡片，包含动态正文与识别的直播日程" /><a class="share-download" href={shareUrl()!} download="A-SOUL动态分享.png">保存 PNG 图片</a><p>手机端也可长按图片保存</p></Show>
+          </div>
+        </div>
+      </Show>
       <Show when={lightbox()}>
         <div class="lightbox" onClick={() => setLightbox(null)}>
           <img src={lightbox()!} class="lightbox-img" referrerpolicy="no-referrer" />
