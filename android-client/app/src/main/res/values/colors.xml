@@ -1,0 +1,10 @@
+<resources>
+    <color name="asoul_pink">#FF6B9D</color>
+    <color name="asoul_orange">#FC966E</color>
+    <color name="surface">#FFF9F7</color>
+    <color name="surface_variant">#FFF0EB</color>
+    <color name="outline">#E6DCD8</color>
+    <color name="text_primary">#292323</color>
+    <color name="text_secondary">#736A68</color>
+    <color name="text_muted">#A69B98</color>
+</resources>
