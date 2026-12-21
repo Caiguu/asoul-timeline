@@ -24,6 +24,6 @@ adb shell monkey -p app.asoul.timeline.client 1
 
 ## 网站同步关系
 
-客户端运行时直接读取网站 API，因此网站数据库和 API 更新后，客户端刷新页面即可看到最新数据。仓库中的 GitHub Actions 会在网站、API、共享类型或客户端代码变化时构建该 APK，并上传为 Actions artifact，确保网站代码变化可以及时验证 Android 客户端。
+客户端运行时直接读取网站 API，因此网站数据库和 API 更新后，客户端刷新页面即可看到最新数据。客户端源码与网站源码位于同一个 GitHub 仓库，网站接口字段变化时可在同一工程中同步维护客户端的数据模型。
 
 应用当前使用的 API：`https://asoul-timeline-api.caiguu.workers.dev`
